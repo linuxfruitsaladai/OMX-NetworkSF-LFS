@@ -662,7 +662,7 @@ Column {
                   opacity: 0.85
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.caption
-                  wrapMode: Text.WordWrap
+                  wrapMode: Text.Wrap
                 }
 
                 Row {

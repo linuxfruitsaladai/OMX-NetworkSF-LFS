@@ -1157,22 +1157,23 @@ Panel {
       if (err) { manualIpError = err; return }
     }
 
-    if (connectionNameProc.running) return
-    connectionNameProc.iface = iface
-    connectionNameProc.mode = ipMode
-    connectionNameProc.command = [root.scriptPath("connection-for-interface.sh"), iface]
-    connectionNameProc.running = true
+    if (connectionUuidProc.running) return
+    connectionUuidProc.iface = iface
+    connectionUuidProc.mode = ipMode
+    connectionUuidProc.command = [root.scriptPath("connection-for-interface.sh"), iface]
+    connectionUuidProc.running = true
   }
 
   function applyNetworkModeConfirmed() {
-    var iface = pendingApplyIface || configIface || effectiveInterface || ""
-    var mode = pendingApplyMode || ipMode
+    var iface = pendingApplyIface
+    var mode = pendingApplyMode
+    if (!pendingApplyConnection || manualIpProc.running) return
     manualIpError = ""
     confirmApplyOpen = false
     if (!iface) { manualIpError = strings.t("network.manualIpInvalid"); return }
 
     if (mode === "dhcp") {
-      manualIpProc.command = [root.scriptPath("set-ip-mode.sh"), "dhcp", iface, "", "", "", ""]
+      manualIpProc.command = [root.scriptPath("set-ip-mode.sh"), "dhcp", iface, "", "", "", "", pendingApplyConnection]
       manualIpProc.running = true
       return
     }
@@ -1185,7 +1186,7 @@ Panel {
     if (err) { manualIpError = err; return }
     var p = parseInt(prefix, 10)
 
-    manualIpProc.command = [root.scriptPath("set-ip-mode.sh"), "manual", iface, ip, String(p), gateway, dns ? normalizeIpv4List(dns) : ""]
+    manualIpProc.command = [root.scriptPath("set-ip-mode.sh"), "manual", iface, ip, String(p), gateway, dns ? normalizeIpv4List(dns) : "", pendingApplyConnection]
     manualIpProc.running = true
   }
 
@@ -2188,15 +2189,19 @@ Panel {
   }
 
   Process {
-    id: connectionNameProc
+    id: connectionUuidProc
     property string iface: ""
     property string mode: ""
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
         root.pendingApplyConnection = String(text || "").trim()
-        root.pendingApplyIface = connectionNameProc.iface
-        root.pendingApplyMode = connectionNameProc.mode
+        if (!root.pendingApplyConnection) {
+          root.manualIpError = qsTr("Select an active connection used by only one interface.")
+          return
+        }
+        root.pendingApplyIface = connectionUuidProc.iface
+        root.pendingApplyMode = connectionUuidProc.mode
         root.confirmApplyOpen = true
       }
     }

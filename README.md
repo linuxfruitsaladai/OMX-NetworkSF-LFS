@@ -28,6 +28,8 @@ omarchy plugin add https://github.com/linuxfruitsaladai/OMX-NetworkSF-LFS --enab
 
 This plugin declares itself a replacement for the stock network widget. If you need to position it manually, run `omarchy bar put lfs.network --section right`.
 
+The IPv4 editor requires an active profile used by only one interface. Confirm its UUID and interface before applying changes. If another profile takes over, the helper avoids activating over it. Run `bash tests/ip-target.sh` to test targeting and rollback with simulated connections.
+
 ## Dependencies
 
 - Omarchy with Quattro, Quickshell, Hyprland, Qt 6.12 and the standard Omarchy network, DNS and speed-test helpers.

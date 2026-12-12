@@ -11,17 +11,14 @@ dns="${6:-}"
 
 [ -n "$mode" ] && [ -n "$iface" ] || exit 1
 
-# Prefer NetworkManager's active connection name for this device: it is
-# printed unescaped and may contain characters such as `:`. Fall back to the
-# profile UUID (which never needs terse escaping) for inactive devices.
-con=$(timeout 2s nmcli -g GENERAL.CONNECTION device show "$iface" 2>/dev/null | head -c 256 | head -n1)
-if [ -z "${con:-}" ]; then
-  con=$(timeout 2s nmcli -t -f UUID,DEVICE connection show --active 2>/dev/null | head -c 4096 | awk -F: -v d="$iface" '$2==d{print $1; exit}')
-fi
-if [ -z "${con:-}" ]; then
-  con=$(timeout 2s nmcli -t -f UUID,DEVICE connection show 2>/dev/null | head -c 8192 | awk -F: -v d="$iface" '$2==d{print $1; exit}')
-fi
-[ -n "$con" ] || exit 1
+# The dialog pins the active UUID. Never fall back to a profile name.
+con=${7:?missing confirmed UUID}
+lookup="$(dirname "$0")/connection-for-interface.sh"
+still_selected() {
+  local current
+  current=$("$lookup" "$iface") && [[ "$current" == "$con" ]]
+}
+still_selected || exit 1
 
 is_ipv4() {
   local addr=$1 a b c d octet
@@ -59,7 +56,9 @@ run_nm() {
   if [ "$(id -u)" -eq 0 ]; then
     timeout 20s "$@"
   else
-    timeout 20s "$@" 2>/dev/null || timeout 120s pkexec "$@"
+    timeout 20s "$@" 2>/dev/null && return 0
+    if [[ $3 == up ]]; then still_selected || return 1; fi
+    timeout 120s pkexec "$@"
   fi
 }
 
@@ -72,7 +71,7 @@ fail() {
 # or the command fails, so we never roll back using an incomplete snapshot.
 read_field() {
   local out status len
-  out=$(timeout 2s nmcli -g "$1" connection show "$con" 2>/dev/null)
+  out=$(timeout 2s nmcli -g "$1" connection show uuid "$con" 2>/dev/null)
   status=$?
   [ "$status" -eq 0 ] || return 1
   len=${#out}
@@ -104,8 +103,15 @@ case "$old_method" in
   *) ;;
 esac
 
+# If the device changed profiles, restore only the saved profile. Never
+# reactivate over a new selection or reapply an unrelated device profile.
+activate() {
+  still_selected || return 1
+  run_nm nmcli connection up uuid "$con" ifname "$iface" >/dev/null 2>&1
+}
+
 restore() {
-  if ! run_nm nmcli connection modify "$con" \
+  if ! run_nm nmcli connection modify uuid "$con" \
     ipv4.method "$old_method" \
     ipv4.addresses "$old_addresses" \
     ipv4.gateway "$old_gateway" \
@@ -113,18 +119,16 @@ restore() {
     ipv4.ignore-auto-dns "$old_ignore_auto_dns" >/dev/null 2>&1; then
     return 1
   fi
-  if run_nm nmcli connection up "$con" >/dev/null 2>&1; then
-    return 0
-  fi
-  if run_nm nmcli device reapply "$iface" >/dev/null 2>&1; then
+  if activate; then
     return 0
   fi
   return 2
 }
 
+still_selected || fail profile-changed
 case "$mode" in
   dhcp)
-    run_nm nmcli connection modify "$con" ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv4.ignore-auto-dns no
+    run_nm nmcli connection modify uuid "$con" ipv4.method auto ipv4.addresses "" ipv4.gateway "" ipv4.dns "" ipv4.ignore-auto-dns no
     ;;
   manual)
     [ -n "$ip" ] && [ -n "$prefix" ] || exit 1
@@ -137,9 +141,9 @@ case "$mode" in
     fi
     if [ -n "$dns" ]; then validate_dns_list "$dns" || exit 1; fi
     if [ -n "$dns" ]; then
-      run_nm nmcli connection modify "$con" ipv4.method manual ipv4.addresses "$ip/$prefix" ipv4.gateway "$gateway" ipv4.dns "$dns" ipv4.ignore-auto-dns yes
+      run_nm nmcli connection modify uuid "$con" ipv4.method manual ipv4.addresses "$ip/$prefix" ipv4.gateway "$gateway" ipv4.dns "$dns" ipv4.ignore-auto-dns yes
     else
-      run_nm nmcli connection modify "$con" ipv4.method manual ipv4.addresses "$ip/$prefix" ipv4.gateway "$gateway" ipv4.ignore-auto-dns no
+      run_nm nmcli connection modify uuid "$con" ipv4.method manual ipv4.addresses "$ip/$prefix" ipv4.gateway "$gateway" ipv4.ignore-auto-dns no
     fi
     ;;
   *)
@@ -147,10 +151,7 @@ case "$mode" in
     ;;
 esac
 
-if run_nm nmcli connection up "$con" >/dev/null 2>&1; then
-  exit 0
-fi
-if run_nm nmcli device reapply "$iface" >/dev/null 2>&1; then
+if activate; then
   exit 0
 fi
 

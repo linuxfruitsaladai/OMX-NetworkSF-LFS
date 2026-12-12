@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "lfs.network",
+  "name": "Network SF",
+  "version": "1.0.0",
+  "author": "linuxfruitsaladai & upstream contributors",
+  "license": "MIT",
+  "description": "Wi-Fi, wired links, sharing, connection quality and app traffic",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "entryPoints": {
+    "barWidget": "qml/Panel.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Network SF",
+    "description": "Wi-Fi, wired links, sharing, connection quality and app traffic",
+    "category": "Network",
+    "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.network"
+  }
+}
